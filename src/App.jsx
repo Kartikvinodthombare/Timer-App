@@ -13,7 +13,7 @@ const DEFAULT_SETTINGS = {
   title: "CAT 2026 Focus Dashboard",
   subtitle: "Endurance mode. Front-load your work. 15-day rolling debt.",
   sections: ["VARC", "DILR", "QA"],
-  sectionTargets: { "VARC": 6, "DILR": 6, "QA": 6 }, // Individual targets
+  sectionTargets: { "VARC": 6, "DILR": 6, "QA": 6 },
   baseBlockMinutes: 15,
   breakMinutes: 5,
   startDate: getTodayString()
@@ -30,9 +30,8 @@ export default function App() {
   const [settings, setSettings] = useState(() => {
     const saved = localStorage.getItem('cat_custom_settings');
     const parsed = saved ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SETTINGS;
-    // Ensure all current sections have a target
     parsed.sections.forEach(sec => {
-      if (!parsed.sectionTargets[sec]) parsed.sectionTargets[sec] = 6; // Default fallback
+      if (!parsed.sectionTargets[sec]) parsed.sectionTargets[sec] = 6;
     });
     return parsed;
   });
@@ -64,18 +63,15 @@ export default function App() {
       let extraMinutesForToday = 0;
       const targetForSection = settings.sectionTargets[sec] || 6;
 
-      // Look back EXACTLY 15 days across month boundaries
       for (let i = 1; i <= 15; i++) {
         const pastDateObj = new Date();
         pastDateObj.setDate(pastDateObj.getDate() - i);
         const pastDateStr = getLocalString(pastDateObj);
         
-        // Ignore days before the user's Start Date
         if (settings.startDate && pastDateStr < settings.startDate) continue;
 
         const pastDayData = history[pastDateStr] || {};
         
-        // Count how many of THIS specific section were completed that day
         let completedOnPastDay = 0;
         Object.keys(pastDayData).forEach(key => {
           if (key.startsWith(`${sec}-`)) completedOnPastDay++;
@@ -85,12 +81,10 @@ export default function App() {
 
         if (missedBlocks > 0) {
           const missedMinutes = missedBlocks * BASE_BLOCK_MINUTES;
-          // Distribute the missed time over the 15-day rolling window
           extraMinutesForToday += (missedMinutes / 15);
         }
       }
 
-      // Add the debt to the base block time for this section
       const extraMinutesPerBlock = targetForSection > 0 ? (extraMinutesForToday / targetForSection) : 0;
       newBlockSeconds[sec] = Math.round((BASE_BLOCK_MINUTES + extraMinutesPerBlock) * 60);
     });
@@ -279,7 +273,7 @@ export default function App() {
   const handleResetAll = () => {
     if (window.confirm("WARNING: This will permanently delete your entire calendar history. Are you absolutely sure?")) {
       setHistory({ [todayStr]: {} });
-      setSettings(prev => ({ ...prev, startDate: todayStr }));
+      setSettings(prev => ({ ...prev, startDate: todayStr })); 
       stopAlarm();
       setIsTimerRunning(false);
       setIsBreakRunning(false);
@@ -290,21 +284,11 @@ export default function App() {
   const handleSaveSettings = (e) => {
     e.preventDefault();
     const formData = new FormData(e.target);
-    const rawSections = formData.get('sections').toString();
-    const newSections = rawSections.split(',').map(s => s.trim()).filter(s => s !== '');
     
-    // Ensure new sections have a target
-    const newTargets = { ...settings.sectionTargets };
-    newSections.forEach(sec => {
-      if (!newTargets[sec]) newTargets[sec] = 6;
-    });
-
     setSettings(prev => ({
       ...prev,
       title: formData.get('title').toString(),
       subtitle: formData.get('subtitle').toString(),
-      sections: newSections,
-      sectionTargets: newTargets,
       baseBlockMinutes: parseInt(formData.get('baseBlockMinutes')),
       breakMinutes: parseInt(formData.get('breakMinutes')) || 5
     }));
@@ -316,7 +300,6 @@ export default function App() {
     stopAlarm();
   };
 
-  // Dynamically add a block to the active section
   const addBlockToSection = () => {
     setSettings(prev => ({
       ...prev,
@@ -327,7 +310,16 @@ export default function App() {
     }));
   };
 
-  // Progress Calculations for Active Date
+  const removeBlockFromSection = () => {
+    setSettings(prev => ({
+      ...prev,
+      sectionTargets: {
+        ...prev.sectionTargets,
+        [activeSection]: Math.max(1, (prev.sectionTargets[activeSection] || 6) - 1)
+      }
+    }));
+  };
+
   const activeData = history[activeDateStr] || {};
   const getSectionProgress = (section) => {
     let done = 0;
@@ -342,7 +334,6 @@ export default function App() {
   const totalCompletedToday = Object.keys(activeData).length;
   const totalPercent = totalTargetToday === 0 ? 0 : Math.min(100, Math.round((totalCompletedToday / totalTargetToday) * 100));
 
-  // Determine if any section has debt
   const isDebtActive = Object.values(sectionBlockSeconds).some(time => time > (BASE_BLOCK_MINUTES * 60));
 
   return (
@@ -378,7 +369,7 @@ export default function App() {
         </div>
       )}
 
-      {/* SETTINGS OVERLAY */}
+      {/* SIMPLIFIED SETTINGS OVERLAY */}
       {isSettingsOpen && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-slate-800 p-8 rounded-2xl w-full max-w-lg border border-slate-700 shadow-2xl overflow-y-auto max-h-[90vh]">
@@ -392,10 +383,6 @@ export default function App() {
               <div>
                 <label className="block text-sm font-medium text-slate-400 mb-1">Subtitle / Motivation</label>
                 <input name="subtitle" defaultValue={settings.subtitle} className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-white" required />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-400 mb-1">Tasks / Sections (Comma Separated)</label>
-                <input name="sections" defaultValue={settings.sections.join(', ')} placeholder="e.g. Math, Reading, Coding" className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-white" required />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
@@ -428,12 +415,19 @@ export default function App() {
         </div>
       )}
 
-      <div className="max-w-4xl mx-auto space-y-8 relative">
-        <button onClick={() => setIsSettingsOpen(true)} className="absolute -top-2 right-0 p-2 text-slate-500 hover:text-slate-300 transition" title="Customize App">
-          <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
-        </button>
+      <div className="max-w-4xl mx-auto space-y-8">
+        
+        {/* REPOSITIONED HEADER WITH GEAR ICON */}
+        <header className="bg-slate-800 p-6 rounded-2xl shadow-xl border border-slate-700 pr-16 relative overflow-hidden">
+          
+          <button 
+            onClick={() => setIsSettingsOpen(true)} 
+            className="absolute top-6 right-6 text-slate-500 hover:text-slate-300 transition z-10" 
+            title="Global Settings"
+          >
+            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+          </button>
 
-        <header className="bg-slate-800 p-6 rounded-2xl shadow-xl border border-slate-700 pr-12 relative overflow-hidden">
           {activeDateStr !== todayStr && (
             <div className="absolute top-0 left-0 w-full bg-blue-600/20 border-b border-blue-500/30 text-blue-300 text-xs font-bold text-center py-1 tracking-wider uppercase">
               Time Travel Active: Modifying {activeDateStr}
@@ -606,7 +600,7 @@ export default function App() {
             );
           })}
           
-          {/* Dynamic Plus Button */}
+          {/* Dynamic Plus & Minus Buttons */}
           <button 
             onClick={addBlockToSection}
             className="p-5 rounded-xl border border-dashed border-slate-600 bg-slate-800/30 text-slate-500 hover:border-slate-400 hover:text-slate-300 hover:bg-slate-800 flex flex-col items-center justify-center transition h-32 group"
@@ -614,6 +608,16 @@ export default function App() {
             <svg className="w-8 h-8 mb-2 opacity-50 group-hover:opacity-100 group-hover:scale-110 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4"></path></svg>
             <span className="text-xs font-bold uppercase tracking-wider">Add Block</span>
           </button>
+
+          {settings.sectionTargets[activeSection] > 1 && (
+            <button 
+              onClick={removeBlockFromSection}
+              className="p-5 rounded-xl border border-dashed border-red-900/50 bg-red-950/20 text-red-500/50 hover:border-red-500/80 hover:text-red-400 hover:bg-red-950/40 flex flex-col items-center justify-center transition h-32 group"
+            >
+              <svg className="w-8 h-8 mb-2 opacity-50 group-hover:opacity-100 group-hover:scale-90 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20 12H4"></path></svg>
+              <span className="text-xs font-bold uppercase tracking-wider">Remove Block</span>
+            </button>
+          )}
         </div>
 
       </div>
