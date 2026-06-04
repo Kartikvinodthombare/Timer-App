@@ -1,20 +1,30 @@
 import React, { useState, useEffect, useRef } from 'react';
 
-// Default configuration including the Rest Timer
+// Default configuration including a Start Date
+const getTodayString = () => new Date().toLocaleDateString('en-CA');
+
 const DEFAULT_SETTINGS = {
   title: "CAT 2026 Focus Dashboard",
   subtitle: "Strict mode enabled. No skips. No excuses.",
   sections: ["VARC", "DILR", "QA"],
   blocksPerSection: 6,
   baseBlockMinutes: 15,
-  breakMinutes: 5
+  breakMinutes: 5,
+  startDate: getTodayString() // Tracks when you installed/reset the app
 };
 
 export default function App() {
+  const todayStr = getTodayString();
+  const currentMonth = new Date().getMonth();
+  const currentYear = new Date().getFullYear();
+  const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+  const currentDayNum = new Date().getDate();
+
   // --- STATE: SETTINGS ---
   const [settings, setSettings] = useState(() => {
     const saved = localStorage.getItem('cat_custom_settings');
-    return saved ? JSON.parse(saved) : DEFAULT_SETTINGS;
+    // Merge saved settings with default to ensure startDate exists for older users
+    return saved ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SETTINGS;
   });
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
@@ -23,13 +33,6 @@ export default function App() {
     const saved = localStorage.getItem('cat_calendar_history');
     return saved ? JSON.parse(saved) : {};
   });
-
-  const getTodayString = () => new Date().toLocaleDateString('en-CA');
-  const todayStr = getTodayString();
-  const currentMonth = new Date().getMonth();
-  const currentYear = new Date().getFullYear();
-  const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
-  const currentDayNum = new Date().getDate();
 
   const TOTAL_DAILY_BLOCKS = settings.sections.length * settings.blocksPerSection;
   const BASE_BLOCK_MINUTES = settings.baseBlockMinutes;
@@ -51,6 +54,10 @@ export default function App() {
       if (pastDayNum < 1) continue; 
 
       const pastDateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(pastDayNum).padStart(2, '0')}`;
+      
+      // FIX: Ignore days before the user's Start Date
+      if (settings.startDate && pastDateStr < settings.startDate) continue;
+
       const pastDayData = history[pastDateStr] || {};
       const completedOnPastDay = Object.keys(pastDayData).length;
       const missedBlocks = TOTAL_DAILY_BLOCKS - completedOnPastDay;
@@ -120,8 +127,9 @@ export default function App() {
   const [breakTimeLeft, setBreakTimeLeft] = useState(0);
   const breakTimerRef = useRef(null);
 
-  // Modal State
+  // Modal States
   const [completionModal, setCompletionModal] = useState(null);
+  const [viewHistoryDay, setViewHistoryDay] = useState(null);
 
   // Block Timer Logic
   useEffect(() => {
@@ -246,12 +254,13 @@ export default function App() {
 
   const handleResetAll = () => {
     if (window.confirm("WARNING: This will permanently delete your entire calendar history. Are you absolutely sure?")) {
-      setHistory({});
+      // FIX: Reset start date to today so debt clears completely
+      setHistory({ [todayStr]: {} });
+      setSettings(prev => ({ ...prev, startDate: todayStr }));
       stopAlarm();
       setIsTimerRunning(false);
       setIsBreakRunning(false);
       setSelectedBlock(null);
-      setTimeLeft(todayBlockSeconds);
     }
   };
 
@@ -261,14 +270,15 @@ export default function App() {
     const formData = new FormData(e.target);
     const rawSections = formData.get('sections').toString();
     
-    setSettings({
+    setSettings(prev => ({
+      ...prev,
       title: formData.get('title').toString(),
       subtitle: formData.get('subtitle').toString(),
       sections: rawSections.split(',').map(s => s.trim()).filter(s => s !== ''),
       blocksPerSection: parseInt(formData.get('blocksPerSection')),
       baseBlockMinutes: parseInt(formData.get('baseBlockMinutes')),
       breakMinutes: parseInt(formData.get('breakMinutes')) || 5
-    });
+    }));
     
     setIsSettingsOpen(false);
     setIsTimerRunning(false);
@@ -293,6 +303,63 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 font-sans p-6 pb-20">
       
+      {/* --- HISTORY AUDIT MODAL --- */}
+      {viewHistoryDay && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
+          <div className="bg-slate-800 p-8 rounded-2xl w-full max-w-2xl border border-slate-700 shadow-2xl relative max-h-[90vh] overflow-y-auto">
+            <button 
+              onClick={() => setViewHistoryDay(null)} 
+              className="absolute top-4 right-4 text-slate-400 hover:text-white p-2"
+            >
+              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+            
+            <h2 className="text-2xl font-bold mb-1">
+              Audit: {new Date(viewHistoryDay.dateStr + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
+            </h2>
+            <p className="text-slate-400 mb-6">
+              Completed {Object.keys(viewHistoryDay.data).length} out of {TOTAL_DAILY_BLOCKS} blocks.
+            </p>
+
+            <div className="space-y-6">
+              {settings.sections.map(section => {
+                let sectionDone = 0;
+                for (let i = 1; i <= settings.blocksPerSection; i++) {
+                  if (viewHistoryDay.data[`${section}-${i}`]) sectionDone++;
+                }
+
+                return (
+                  <div key={section} className="bg-slate-900 p-4 rounded-xl border border-slate-700">
+                    <div className="flex justify-between items-center mb-3">
+                      <h3 className="font-bold text-lg">{section}</h3>
+                      <span className="text-sm font-medium px-3 py-1 bg-slate-800 rounded-full text-slate-300">
+                        {sectionDone} / {settings.blocksPerSection} completed
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-6 sm:grid-cols-10 gap-2">
+                      {Array.from({ length: settings.blocksPerSection }, (_, i) => {
+                        const isDone = viewHistoryDay.data[`${section}-${i + 1}`];
+                        return (
+                          <div 
+                            key={i} 
+                            title={`Block ${i + 1}`}
+                            className={`h-8 rounded flex items-center justify-center text-xs font-bold ${
+                              isDone ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-slate-800 text-slate-600 border border-slate-700'
+                            }`}
+                          >
+                            {i + 1}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* --- ALARM COMPLETION MODAL --- */}
       {completionModal && (
         <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-[100] flex items-center justify-center p-4">
@@ -436,7 +503,7 @@ export default function App() {
           </div>
         </header>
 
-        {/* --- ADDED BACK: Month Calendar Grid --- */}
+        {/* Month Calendar Grid */}
         <div className="bg-slate-800 p-6 rounded-2xl border border-slate-700">
           <h2 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-4">Monthly Consistency Matrix</h2>
           <div className="grid grid-cols-7 sm:grid-cols-10 gap-2">
@@ -447,18 +514,32 @@ export default function App() {
               const completed = Object.keys(dayData).length;
               
               let statusColor = "bg-slate-700 text-slate-500 border-slate-600";
+              let isClickable = false;
+
               if (day < currentDayNum) {
-                if (completed >= TOTAL_DAILY_BLOCKS && TOTAL_DAILY_BLOCKS > 0) statusColor = "bg-emerald-500/20 text-emerald-400 border-emerald-500/30";
-                else if (completed > 0) statusColor = "bg-amber-500/20 text-amber-400 border-amber-500/30";
-                else statusColor = "bg-red-500/20 text-red-400 border-red-500/30";
+                // FIX: Gray out days from before the user installed/reset the app
+                if (settings.startDate && dateKey < settings.startDate) {
+                  statusColor = "bg-slate-800/50 text-slate-600 border-slate-800";
+                } else {
+                  isClickable = true;
+                  if (completed >= TOTAL_DAILY_BLOCKS && TOTAL_DAILY_BLOCKS > 0) statusColor = "bg-emerald-500/20 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/30";
+                  else if (completed > 0) statusColor = "bg-amber-500/20 text-amber-400 border-amber-500/30 hover:bg-amber-500/30";
+                  else statusColor = "bg-red-500/20 text-red-400 border-red-500/30 hover:bg-red-500/30";
+                }
               } else if (day === currentDayNum) {
-                statusColor = "bg-blue-500/20 text-blue-400 border-blue-500/50 ring-1 ring-blue-500";
+                isClickable = true;
+                statusColor = "bg-blue-500/20 text-blue-400 border-blue-500/50 ring-1 ring-blue-500 hover:bg-blue-500/30";
               }
 
               return (
-                <div key={day} className={`text-xs font-bold text-center p-2 rounded border ${statusColor} flex flex-col items-center justify-center`}>
+                <button 
+                  key={day} 
+                  disabled={!isClickable}
+                  onClick={() => setViewHistoryDay({ dateStr: dateKey, data: dayData })}
+                  className={`text-xs font-bold text-center p-2 rounded border transition-all flex flex-col items-center justify-center ${statusColor} ${isClickable ? 'cursor-pointer hover:scale-105' : 'cursor-default opacity-50'}`}
+                >
                   <span>{day}</span>
-                </div>
+                </button>
               );
             })}
           </div>
